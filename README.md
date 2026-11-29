@@ -1,22 +1,72 @@
 # Pipeline Comex: soja, milho e algodão
 
-> Em construção. As seções abaixo registram o que já foi decidido e verificado.
+Pipeline de dados do comércio exterior brasileiro (Comex Stat), por município, de 2010 ao mês mais recente disponível. Baixa os CSVs oficiais, guarda o bruto no S3, trata com DuckDB em camadas (bronze, silver e gold), carrega um modelo estrela no PostgreSQL e mostra os resultados num app Streamlit. O que foi descoberto antes de programar está em [docs/exploracao.md](docs/exploracao.md).
 
-Pipeline de dados do comércio exterior brasileiro (Comex Stat), por município, de 2010 ao ano mais recente disponível. Descobertas da exploração: [docs/exploracao.md](docs/exploracao.md).
+```mermaid
+flowchart LR
+    MDIC["Site do MDIC<br/>CSV por fluxo e ano"]
+    subgraph S3["Data lake no S3"]
+        direction LR
+        B["<b>Bronze</b><br/>CSV original"]
+        S["<b>Silver</b><br/>Parquet tipado<br/>todos os produtos"]
+        G["<b>Gold</b><br/>modelo estrela<br/>soja, milho, algodão"]
+    end
+    PG[("PostgreSQL<br/>5 tabelas")]
+    APP["App Streamlit"]
+    MDIC -- "01 e 02<br/>requests" --> B
+    B -- "03<br/>DuckDB" --> S
+    S -- "04<br/>DuckDB" --> G
+    G -- "05<br/>SQLAlchemy" --> PG
+    PG -- "SQL" --> APP
+```
+
+Os números 01 a 05 são os scripts de [src/](src/). O padrão é ELT: o dado é extraído, carregado cru no bronze e só depois transformado. Assim, um erro de regra se corrige a partir do bronze, sem baixar tudo de novo.
+
+| Camada | Pergunta que responde | Onde |
+|---|---|---|
+| Bronze | O que a fonte entregou? | S3, CSV idêntico ao original |
+| Silver | Qual é o dado correto e tipado? | S3, Parquet |
+| Gold | Qual é o recorte do negócio? | S3, Parquet em modelo estrela |
+| Serving | De onde o app lê? | PostgreSQL |
+
+**Conteúdo:** [Instalação](#instalação) · [Execução](#execução-nesta-ordem) · [Estrutura](#estrutura-do-repositório-e-do-s3) · [Fonte](#fonte-e-mecanismo-de-download) · [Silver](#camada-silver-bronze--silver) · [Gold](#camada-gold-silver--gold) · [PostgreSQL](#carga-no-postgresql-gold--serving) · [App](#app-streamlit) · [Manifesto](#manifesto-prova-de-que-a-camada-está-consistente) · [Modelagem](#decisões-de-modelagem) · [Reexecução e erros](#reexecução-e-tratamento-de-erros) · [Testes](#testes) · [Validação](#validação) · [Limitações](#limitações) · [Próximos passos](#próximos-passos)
 
 ## Instalação
 
-Pré-requisitos: Python 3.10+, Docker e credenciais AWS com acesso ao prefixo.
+Pré-requisitos: **Python 3.11 ou mais novo** (testado no 3.13 e no 3.14), Docker, cerca de 4 GB livres em disco e credenciais AWS com acesso de leitura e escrita ao prefixo.
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\activate          # Linux/Mac: source .venv/bin/activate
 pip install -r requirements.txt
-copy .env.example .env          # preencher; o .env nunca vai para o Git
+copy .env.example .env          # Linux/Mac: cp. Depois, preencher
 docker compose up -d            # PostgreSQL 16 em 127.0.0.1:5433
 ```
 
-O PostgreSQL usa a porta 5433 (a 5432 costuma estar ocupada), só é acessível da própria máquina, e a senha do `docker-compose.yml` é apenas de desenvolvimento. Use `127.0.0.1` na `PG_URL`, e não `localhost`: a porta só é publicada em IPv4, e na máquina de desenvolvimento `localhost` tentava IPv6 antes e levava 10 s para conectar.
+As dependências diretas têm versão fixa, a testada. A exceção é o `certifi`, com versão mínima: é a lista de certificados raiz, que precisa receber atualizações.
+
+### AWS e variáveis de ambiente
+
+Toda a configuração fica no `.env`, que o Git ignora. Nenhuma credencial aparece no código, nos logs ou neste repositório.
+
+| Variável | Conteúdo |
+|---|---|
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Credenciais recebidas |
+| `AWS_DEFAULT_REGION` | `us-east-1`, a região do bucket |
+| `S3_BUCKET` | Nome do bucket |
+| `S3_PREFIX` | `<primeironome>_comex/`, com a barra no fim |
+| `PG_URL` | Conexão com o PostgreSQL; a do exemplo já funciona com o `docker-compose.yml` |
+
+O pipeline não começa se o prefixo não tiver esse formato, e o código recusa qualquer escrita fora dele. Para testar o acesso:
+
+```powershell
+python src/testar_credenciais.py   # grava e lê um objeto de 2 bytes no prefixo
+python src/testar_postgres.py
+```
+
+### PostgreSQL
+
+A porta é a 5433 (a 5432 costuma estar ocupada), só é acessível da própria máquina, e a senha do `docker-compose.yml` é apenas de desenvolvimento. Use `127.0.0.1` na `PG_URL`, e não `localhost`: a porta só é publicada em IPv4, e na máquina de desenvolvimento `localhost` tentava IPv6 antes e levava 10 s para conectar.
 
 ## Execução (nesta ordem)
 
@@ -30,6 +80,46 @@ streamlit run app/streamlit_app.py       # app em http://localhost:8501
 ```
 
 Cada script depende só da saída do anterior, pode ser rodado de novo e termina com código 1 se algo falhar.
+
+A primeira execução baixa cerca de 2 GB de CSV. Nas seguintes, só o ano corrente, o anterior e os dados mestres.
+
+## Estrutura do repositório e do S3
+
+```
+├── src/
+│   ├── 01_captura_comercio.py       EXP/IMP por município -> bronze
+│   ├── 02_captura_dados_mestres.py  cadastros e totais oficiais -> bronze
+│   ├── 03_bronze_para_silver.py     tipagem e auditoria
+│   ├── 04_silver_para_gold.py       escopo e modelo estrela
+│   ├── 05_carga_postgres.py         carga em transação única
+│   ├── config.py, captura.py, http_utils.py, s3_utils.py,
+│   │   duck.py, auditoria.py, manifesto.py, db_models.py
+│   └── 00*.py, testar_*.py          exploração inicial e testes de acesso
+├── app/       app Streamlit
+├── tests/     testes automáticos
+├── docs/      exploração e conferência com os totais oficiais
+├── certs/     certificado intermediário do site do MDIC
+└── dados/     cópias locais (fora do Git)
+```
+
+Data lake, dentro do prefixo individual (tamanhos de 28/11/2026):
+
+```
+<bucket>/<primeironome>_comex/
+├── bronze/                              CSV original, 2,0 GB
+│   ├── exportacoes/    EXP_2010_MUN.csv … EXP_2026_MUN.csv   (17 arquivos)
+│   ├── importacoes/    IMP_2010_MUN.csv … IMP_2026_MUN.csv   (17 arquivos)
+│   └── dados_mestres/  NCM_SH.csv, PAIS.csv, UF_MUN.csv,
+│                       EXP_TOTAIS_CONFERENCIA_MUN.csv, IMP_TOTAIS_CONFERENCIA_MUN.csv
+├── silver/                              Parquet, 262 MB
+│   ├── exportacoes, importacoes, sh4, paises, municipios  (.parquet)
+│   └── _manifesto.json
+└── gold/                                Parquet, 2 MB
+    ├── fato_exportacoes, fato_importacoes, dim_ncm, dim_paises, dim_municipios  (.parquet)
+    └── _manifesto.json
+```
+
+O S3 não tem pastas: o caminho é a chave do objeto.
 
 ## Fonte e mecanismo de download
 
@@ -95,6 +185,8 @@ Os arquivos são CSVs servidos por HTTP, com URL previsível por fluxo e ano (`E
 | 5201 | Algodão, não cardado nem penteado | Algodão | in natura |
 | 5202 | Desperdícios de algodão (incluídos os desperdícios de fios e fiapos) | Algodão | derivado |
 | 5203 | Algodão cardado ou penteado | Algodão | derivado |
+
+**SH4 e NCM.** A NCM tem 8 dígitos e é uma árvore: NCM 1201.90.00 (soja, exceto para semeadura) → SH6 1201.90 → SH4 1201 → capítulo 12. A base por município só informa o SH4, então a NCM exata não é conhecida e não foi estimada. O nome `dim_ncm` é mantido, com chave `co_sh4`.
 
 Derivados de milho (1102, 1103, 1104, 1108, 1515) ficam fora: cada um desses SH4 mistura milho com outros produtos, e a base municipal não tem o SH6 para separar.
 
@@ -221,6 +313,14 @@ Há registros com peso zero e FOB maior que zero. No escopo são poucos (169 lin
 
 ## Reexecução e tratamento de erros
 
+**O pipeline é idempotente:** sobre a mesma fonte, rodar de novo produz o mesmo resultado.
+
+| Etapa | Ao rodar de novo | Se falhar no meio |
+|---|---|---|
+| Captura | Pula anos fechados já no bronze; atualiza o ano corrente, o anterior e os dados mestres | O download parcial fica em `.part` e é refeito; não vai para o S3 |
+| Silver e gold | Recriados por inteiro | Nada é enviado antes da auditoria; envio interrompido é recusado pelo manifesto |
+| PostgreSQL | `TRUNCATE` e carga na mesma transação | `ROLLBACK`: os dados anteriores continuam |
+
 **Reexecução da captura.** Anos fechados que já estão no bronze são pulados; o ano corrente e o anterior são sempre baixados e sobrescritos, porque a fonte os revisa. Dados mestres e totais são sempre baixados.
 
 **Tratamento de erros.** A regra lista o que é aceitável; todo o resto é falha. Um arquivo com problema nunca vai para o S3, e os demais continuam.
@@ -247,17 +347,36 @@ Cobrem as regras da captura (scripts 01 e 02), com um servidor HTTP local e um S
 
 Sem o container, os testes que precisam do PostgreSQL são **pulados, não aprovados**: o resumo do pytest mostra `skipped` e, com `-rs` (já ligado no `pytest.ini`), o motivo `PRECISA DO POSTGRESQL`. Para rodar todos: `docker compose up -d`.
 
+## Validação
+
+FOB, peso e número de linhas do silver são conferidos com os totais publicados pela fonte, para todos os anos, a cada execução do script 03 (102 comparações, nenhuma divergência). O gold foi comparado, linha a linha, com os CSVs originais filtrados e agregados de forma independente: nenhuma diferença. Na exploração, a conferência de 2010, 2024 e 2026 está em [docs/conferencia_totais.md](docs/conferencia_totais.md).
+
 ## Limitações
 
-- 99 SH4 têm descrição cortada no limite de 255 caracteres na própria fonte: 92 na descrição do SH4 e outros 7 só na do capítulo. Nenhum do escopo é afetado.
+**Dos dados**
+
+- **Ano corrente parcial.** A base vai até o último mês publicado (out/2026 na última carga). Comparar 2026 com um ano inteiro mostraria uma queda falsa; o app marca o ano parcial e compara os mesmos meses.
+- **Município fiscal, não produtor.** É o domicílio da empresa declarante: uma trading de São Paulo "exporta" soja de Mato Grosso. O ranking de municípios não mede produção.
+- **Dólares nominais.** O FOB não é corrigido pela inflação, o que limita a comparação entre 2010 e 2026. O peso não tem esse problema, e o preço médio (US$/t) ajuda a separar preço de volume.
+- **Derivados de milho fora do escopo.** O SH4 deles mistura milho com outros produtos. O milho está, portanto, subestimado em relação a soja e algodão quando os derivados são incluídos.
+- **Fonte revisa meses recentes.** Os números mudam entre execuções; a captura sempre baixa de novo os dois últimos anos. Se a fonte revisar um ano mais antigo, a conferência com os totais oficiais (script 03) percebe e interrompe, mas a captura pula esse ano e ainda não há opção para forçar o novo download.
+- **Descrições cortadas.** 99 SH4 têm descrição cortada no limite de 255 caracteres na própria fonte: 92 na descrição do SH4 e outros 7 só na do capítulo. Nenhum do escopo é afetado.
+
+**Do projeto**
+
+- **Execução manual e local.** Não há agendador nem alerta, e o app roda na própria máquina.
+- **Recarga completa.** Silver, gold e PostgreSQL são refeitos por inteiro. É simples e seguro no volume atual (221 mil linhas de exportação no banco), mas não escalaria indefinidamente.
+- **Frases de leitura fixas.** Somem quando chega um mês novo, até serem revisadas.
+- **Versões indiretas.** Só as dependências diretas têm versão fixa; as indiretas são resolvidas na instalação.
 - O objeto `_teste_conexao.txt` (2 bytes, teste de credenciais) permanece no prefixo porque a credencial não pode apagar objetos. Está fora das pastas das camadas.
 
 ## Próximos passos
 
+- Orquestração (Airflow, Prefect ou cron), com alerta quando um script termina com código 1.
+- Opção na captura para baixar de novo um ano fechado que a fonte tenha revisado.
+- Baixar só o que mudou, comparando o `Last-Modified`, que a fonte informa.
+- Particionar silver e gold por ano e recarregar só os anos alterados (upsert incremental).
+- Views agregadas no PostgreSQL, se o volume crescer.
 - Carga com tabelas auxiliares e troca de nomes (swap), para não travar o app durante a recarga: hoje o `TRUNCATE` bloqueia as consultas até o `COMMIT`, cerca de 20 s.
 - Migrações com Alembic, no lugar de `--recriar`, quando o modelo mudar.
 - Derivar o código IBGE do município para mapas e cruzamentos (regra verificada em [docs/exploracao.md](docs/exploracao.md)).
-
-## Validação
-
-FOB, peso e número de linhas do silver são conferidos com os totais publicados pela fonte, para todos os anos, a cada execução do script 03 (102 comparações, nenhuma divergência). O gold foi comparado, linha a linha, com os CSVs originais filtrados e agregados de forma independente: nenhuma diferença. Na exploração, a conferência de 2010, 2024 e 2026 está em [docs/conferencia_totais.md](docs/conferencia_totais.md).
