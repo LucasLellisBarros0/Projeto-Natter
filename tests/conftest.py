@@ -179,17 +179,17 @@ def ambiente(site, s3, esperas, tmp_path, monkeypatch):
     return tmp_path
 
 
-def _rodar(modulo, monkeypatch, caplog):
+def _rodar(modulo, monkeypatch, caplog, *args):
     m = importlib.import_module(modulo)
     monkeypatch.setattr(m, "criar_sessao", requests.Session)
     monkeypatch.setattr(m, "configurar_log", lambda: None)
     caplog.set_level(logging.INFO)
-    return m.main()
+    return m.main(*args)
 
 
 @pytest.fixture
 def rodar_01(ambiente, monkeypatch, caplog):
-    return lambda: _rodar("01_captura_comercio", monkeypatch, caplog)
+    return lambda *args: _rodar("01_captura_comercio", monkeypatch, caplog, *args)
 
 
 @pytest.fixture

@@ -1,9 +1,11 @@
 """Regras do script 01, com servidor local e S3 falso."""
+import importlib
 import time
 from email.utils import formatdate
 
 import pytest
 
+import config
 import http_utils
 from conftest import PHP
 
@@ -109,6 +111,56 @@ def test_reexecucao_pula_fechados_e_rebaixa_os_dois_recentes(rodar_01, site, cap
     assert rodar_01() == 0
     assert "2 baixados, 2 pulados" in caplog.text
     assert set(site.pedidos) == {nome(2025), nome(2026)}
+
+
+# --------------------------------------------------------------- --ano
+
+@pytest.mark.parametrize("anos, baixados", [([2023], {2023, 2025, 2026}),
+                                            ([2023, 2024], {2023, 2024, 2025, 2026}),
+                                            ([2026], {2025, 2026})], ids=str)
+def test_ano_forcado_e_baixado_alem_dos_recentes(rodar_01, s3, site, anos, baixados):
+    assert rodar_01() == 0
+    site.pedidos.clear()
+    novo = s3.objetos[chave(2023)] + b"4;5;6\r\n"          # a fonte revisou 2023
+    site.plano[nome(2023)] = [{"corpo": novo}]
+    assert rodar_01(anos) == 0
+    assert {a for a in ANOS if site.pedidos[nome(a)]} == baixados
+    assert (s3.objetos[chave(2023)] == novo) == (2023 in anos)
+
+
+@pytest.mark.parametrize("resposta", [{"corpo": PHP}, {"status": 404}, {"status": 503},
+                                      {"faltam": 50}], ids=str)
+def test_ano_forcado_que_falha_mantem_o_bronze(rodar_01, s3, site, caplog, resposta):
+    assert rodar_01() == 0
+    antes = dict(s3.objetos)
+    site.plano[nome(2023)] = [resposta]
+    caplog.clear()
+    assert rodar_01([2023]) == 1
+    assert s3.objetos == antes
+    assert "FALHA EXP 2023" in caplog.text[caplog.text.index("RESUMO"):]
+
+
+def test_ano_forcado_baixa_os_dois_fluxos(rodar_01, s3, site, monkeypatch):
+    monkeypatch.setattr(config, "FLUXOS", {"EXP": "exportacoes", "IMP": "importacoes"})
+    assert rodar_01() == 0
+    site.pedidos.clear()
+    assert rodar_01([2023]) == 0
+    assert site.pedidos["EXP_2023_MUN.csv"] == site.pedidos["IMP_2023_MUN.csv"] == 1
+
+
+def test_argumento_ano(ambiente):
+    ler = importlib.import_module("01_captura_comercio").ler_anos
+    assert ler([]) == [] and ler(["--ano", "2023", "2024"]) == [2023, 2024]
+    assert ler(["--ano", "2026"]) == [2026]
+
+
+@pytest.mark.parametrize("argv", [["--ano", "2022"], ["--ano", "2027"], ["--ano", "2023", "2027"],
+                                  ["--ano", "abc"], ["--ano"]], ids=str)
+def test_ano_invalido_para_antes_de_baixar(ambiente, site, argv):
+    ler = importlib.import_module("01_captura_comercio").ler_anos
+    with pytest.raises(SystemExit) as e:
+        ler(argv)
+    assert e.value.code == 2 and not site.pedidos
 
 
 def test_ano_corrente_invalido_nao_apaga_o_que_ja_estava_no_bronze(rodar_01, s3, site):

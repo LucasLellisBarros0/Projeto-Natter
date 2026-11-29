@@ -71,7 +71,7 @@ def auditar_fato(con, aud: Auditoria, nome: str, fluxo: str) -> None:
     for ano in sorted(set(silver) & set(oficial)):
         for medida, s, o in zip(("FOB", "kg", "linhas"), silver[ano], oficial[ano]):
             aud.exigir(s == o, f"{nome} {ano}: {medida} {s} difere do oficial {o} "
-                               "(se a fonte revisou, rode os scripts 01 e 02 de novo)")
+                               f"(se a fonte revisou, rode o script 01 com --ano {ano} e depois o 02)")
 
     nulos = um(con, f"""SELECT count(*) FROM {f} WHERE co_ano IS NULL OR co_mes IS NULL
         OR co_sh4 IS NULL OR co_pais IS NULL OR sg_uf_mun IS NULL OR co_mun IS NULL

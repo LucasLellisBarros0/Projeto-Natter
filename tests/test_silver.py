@@ -167,6 +167,7 @@ def test_total_diferente_do_oficial_nao_publica(bronze, rodar, s3, caplog, pos):
     bronze.totais["EXP", 2024] = tuple(certo)
     assert rodar() == 1
     assert s3.objetos == {} and "difere do oficial" in caplog.text
+    assert "rode o script 01 com --ano 2024 e depois o 02" in caplog.text
 
 
 def test_buraco_na_serie_nao_publica(bronze, rodar, s3, caplog):

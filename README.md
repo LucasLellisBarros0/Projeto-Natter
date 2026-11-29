@@ -323,6 +323,15 @@ Há registros com peso zero e FOB maior que zero. No escopo são poucos (169 lin
 
 **Reexecução da captura.** Anos fechados que já estão no bronze são pulados; o ano corrente e o anterior são sempre baixados e sobrescritos, porque a fonte os revisa. Dados mestres e totais são sempre baixados.
 
+**Revisão de um ano antigo.** O script 03 a percebe, porque o FOB, o peso ou as linhas deixam de bater com os totais oficiais, e diz o que rodar:
+
+```powershell
+python src/01_captura_comercio.py --ano 2015   # um ou mais anos, além dos recentes
+python src/02_captura_dados_mestres.py
+```
+
+O ano é baixado nos dois fluxos. Se o download falhar, o arquivo que já está no bronze não é tocado.
+
 **Tratamento de erros.** A regra lista o que é aceitável; todo o resto é falha. Um arquivo com problema nunca vai para o S3, e os demais continuam.
 
 | Situação | Ano corrente | Ano fechado |
@@ -359,7 +368,7 @@ FOB, peso e número de linhas do silver são conferidos com os totais publicados
 - **Município fiscal, não produtor.** É o domicílio da empresa declarante: uma trading de São Paulo "exporta" soja de Mato Grosso. O ranking de municípios não mede produção.
 - **Dólares nominais.** O FOB não é corrigido pela inflação, o que limita a comparação entre 2010 e 2026. O peso não tem esse problema, e o preço médio (US$/t) ajuda a separar preço de volume.
 - **Derivados de milho fora do escopo.** O SH4 deles mistura milho com outros produtos. O milho está, portanto, subestimado em relação a soja e algodão quando os derivados são incluídos.
-- **Fonte revisa meses recentes.** Os números mudam entre execuções; a captura sempre baixa de novo os dois últimos anos. Se a fonte revisar um ano mais antigo, a conferência com os totais oficiais (script 03) percebe e interrompe, mas a captura pula esse ano e ainda não há opção para forçar o novo download.
+- **Fonte revisa meses recentes.** Os números mudam entre execuções; a captura sempre baixa de novo os dois últimos anos. Se a fonte revisar um ano mais antigo, a conferência com os totais oficiais (script 03) percebe e interrompe, e a mensagem indica o comando para baixar de novo aquele ano (`--ano`).
 - **Descrições cortadas.** 99 SH4 têm descrição cortada no limite de 255 caracteres na própria fonte: 92 na descrição do SH4 e outros 7 só na do capítulo. Nenhum do escopo é afetado.
 
 **Do projeto**
@@ -373,7 +382,6 @@ FOB, peso e número de linhas do silver são conferidos com os totais publicados
 ## Próximos passos
 
 - Orquestração (Airflow, Prefect ou cron), com alerta quando um script termina com código 1.
-- Opção na captura para baixar de novo um ano fechado que a fonte tenha revisado.
 - Baixar só o que mudou, comparando o `Last-Modified`, que a fonte informa.
 - Particionar silver e gold por ano e recarregar só os anos alterados (upsert incremental).
 - Views agregadas no PostgreSQL, se o volume crescer.
