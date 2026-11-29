@@ -26,6 +26,7 @@ python src/02_captura_dados_mestres.py   # site -> bronze
 python src/03_bronze_para_silver.py      # bronze -> silver
 python src/04_silver_para_gold.py        # silver -> gold
 python src/05_carga_postgres.py          # gold -> PostgreSQL
+streamlit run app/streamlit_app.py       # app em http://localhost:8501
 ```
 
 Cada script depende só da saída do anterior, pode ser rodado de novo e termina com código 1 se algo falhar.
@@ -153,6 +154,30 @@ Essa opção apaga e recria as cinco tabelas, só quando pedida e na mesma trans
 
 Valores de 28/11/2026; mudam quando a fonte publica ou revisa meses.
 
+## App Streamlit
+
+`streamlit run app/streamlit_app.py` abre o app em `http://localhost:8501`. Ele lê **somente o PostgreSQL**. Extensões que reescrevem as cores da página, como o Dark Reader, podem esconder os gráficos: desligue-as para esse endereço.
+
+| Arquivo | Papel |
+|---|---|
+| [app/streamlit_app.py](app/streamlit_app.py) | Tela, filtros e gráficos |
+| [app/consultas.py](app/consultas.py) | SQL, sempre agregado no banco |
+| [app/leituras.py](app/leituras.py) | Frases de leitura e o recorte a que se referem |
+
+**Filtros:** fluxo, cultura, derivados (desligado por padrão), período e métrica (US$ FOB ou peso).
+
+**Consultas.** Agregam no banco (`GROUP BY`, `LIMIT 10`) e recebem os filtros como parâmetros (`bindparam(expanding=True)` nas listas), nunca por texto concatenado; nomes de tabela e coluna vêm de dicionários fixos. A conexão fica em `st.cache_resource` e os resultados em `st.cache_data` por 10 minutos.
+
+**Decisões de leitura**
+
+- **Preço médio:** FOB total dividido pelo peso total do período, isto é, ponderado pelo volume, em US$ nominais. É mostrado por cultura e só com produtos in natura, mesmo com derivados ligados. Uma média que misturasse culturas, ou grão com farelo e óleo, mudaria só por mudar a composição da cesta (efeito composição).
+- **Ano parcial:** aparece como ponto solto e vazado na evolução e como barra esmaecida na importação, com o rótulo "(jan–mês)". A variação compara os mesmos meses do ano anterior; contra o ano inteiro, apareceria uma queda falsa.
+- **Exportação × importação:** a importação equivale a 1,2% da exportação (in natura, FOB, 2010 a out/2026) e sumiria num gráfico de mesma escala. Por isso há uma frase com a razão e um gráfico só da importação, empilhado por cultura. Não há eixo duplo, que sugere relações que não existem.
+- **Municípios:** é o domicílio fiscal da empresa declarante, não o local de produção. `EX` (exterior) e `ND` (não declarado) ficam fora do ranking, com nota, e dentro dos totais.
+- **Participação (%):** sobre o total do fluxo no filtro, incluindo `EX` e `ND`.
+- **Frases de leitura:** são fixas e só aparecem quando o filtro, e o último mês da base, são exatamente os do recorte delas.
+- **Cores:** cada cultura e cada fluxo tem cor fixa, conferida para daltonismo nos temas claro e escuro. Todo gráfico tem uma tabela equivalente.
+
 ## Manifesto: prova de que a camada está consistente
 
 Uma camada são vários arquivos, e o S3 não os troca todos de uma vez. Se a rede cair no meio do envio, sobrariam versões misturadas. Por isso cada camada tem um `_manifesto.json` com nome, SHA-256, número de linhas e data/hora da execução de cada arquivo. Ele é enviado **por último, só quando tudo deu certo**: hashes batendo provam que a camada está consistente. É o mesmo princípio do `_SUCCESS` do Spark/Hadoop.
@@ -218,7 +243,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Cobrem as regras da captura (scripts 01 e 02), com um servidor HTTP local e um S3 falso, do silver e do gold (scripts 03 e 04), com um bronze em miniatura, do manifesto, com envios interrompidos, e da carga (script 05), num PostgreSQL real. Não usam internet nem credenciais AWS e não leem o `.env`. Os da carga usam o banco `comex_teste`, criado no container do `docker-compose.yml`, e nunca tocam no banco `comex`.
+Cobrem as regras da captura (scripts 01 e 02), com um servidor HTTP local e um S3 falso, do silver e do gold (scripts 03 e 04), com um bronze em miniatura, do manifesto, com envios interrompidos, da carga (script 05), num PostgreSQL real, e do app, com `streamlit.testing.v1.AppTest`: 120 combinações de filtros, indicadores e gráficos comparados com consultas diretas ao banco e frases só no recorte certo. Não usam internet nem credenciais AWS e não leem o `.env`. Os da carga e do app usam o banco `comex_teste`, criado no container do `docker-compose.yml`, e nunca tocam no banco `comex`.
 
 Sem o container, os testes que precisam do PostgreSQL são **pulados, não aprovados**: o resumo do pytest mostra `skipped` e, com `-rs` (já ligado no `pytest.ini`), o motivo `PRECISA DO POSTGRESQL`. Para rodar todos: `docker compose up -d`.
 
