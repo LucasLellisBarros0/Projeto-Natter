@@ -131,8 +131,8 @@ def textos(at):
     return [m.value for m in at.markdown]
 
 
-def rascunhos(at):
-    return [t for t in textos(at) if "RASCUNHO" in t]
+def frases(at):
+    return [t for t in textos(at) if t.startswith("**Leitura:**")]
 
 
 def legendas(at):
@@ -449,22 +449,30 @@ def test_nao_ha_mais_grafico_das_duas_na_mesma_escala(app):
 # ------------------------------------------------------------- frases
 
 def test_frases_no_recorte_padrao(app):
-    esperadas = [leituras.RASCUNHOS[g, f] for g, f in (
+    esperadas = [leituras.FRASES[g, f] for g, f in (
         ("evolucao", "Exportação"), ("paises", "Exportação"), ("municipios", "Exportação"),
         ("comparacao", None))]
-    achadas = rascunhos(app())
+    achadas = frases(app())
     assert len(achadas) == 4
     assert all(any(e in a for a in achadas) for e in esperadas)
 
 
 def test_frases_da_importacao_sao_as_dela(app):
-    achadas = " ".join(rascunhos(app(fluxo="Importação")))
-    assert leituras.RASCUNHOS["paises", "Importação"] in achadas
-    assert leituras.RASCUNHOS["paises", "Exportação"] not in achadas
+    achadas = " ".join(frases(app(fluxo="Importação")))
+    assert leituras.FRASES["paises", "Importação"] in achadas
+    assert leituras.FRASES["paises", "Exportação"] not in achadas
 
 
 def test_ambos_mostra_as_sete_frases(app):
-    assert len(rascunhos(app(fluxo="Ambos"))) == 7
+    achadas = frases(app(fluxo="Ambos"))
+    assert sorted(achadas) == sorted(f"**Leitura:** {t}" for t in leituras.FRASES.values())
+
+
+def test_frases_finais_e_com_cifrao_escapado():
+    # "$" sem barra vira formula no Markdown; "RASCUNHO" nao pode chegar a tela.
+    assert len(leituras.FRASES) == 7
+    for t in leituras.FRASES.values():
+        assert t.count("$") == t.count("US\\$") and "RASCUNHO" not in t.upper()
 
 
 @pytest.mark.parametrize("filtro", [
@@ -472,11 +480,11 @@ def test_ambos_mostra_as_sete_frases(app):
     dict(culturas=("Soja",)), dict(periodo=(2011, 2026)), dict(periodo=(2010, 2025)),
     dict(fluxo="Ambos", metrica="Peso (kg)"), dict(fluxo="Importação", derivados=True)], ids=str)
 def test_fora_do_recorte_nenhuma_frase(app, filtro):
-    assert rascunhos(app(**filtro)) == []
+    assert frases(app(**filtro)) == []
 
 
 def test_ordem_das_culturas_nao_esconde_as_frases(app):
-    assert len(rascunhos(app(culturas=("Algodão", "Soja", "Milho")))) == 4
+    assert len(frases(app(culturas=("Algodão", "Soja", "Milho")))) == 4
 
 
 def test_mes_novo_na_base_esconde_as_frases(app, engine):
@@ -484,7 +492,7 @@ def test_mes_novo_na_base_esconde_as_frases(app, engine):
         c.execute(insert(fato_importacoes), linhas(fato_importacoes, [
             (2026, 11, "1005", "023", SP, 1, 1)]))
     try:
-        assert rascunhos(app()) == []
+        assert frases(app()) == []
     finally:
         with engine.begin() as c:
             c.execute(text("DELETE FROM fato_importacoes WHERE co_ano = 2026 AND co_mes = 11"))

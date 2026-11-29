@@ -103,10 +103,10 @@ def mostrar(fig, chave: str, tabela: pd.DataFrame):
         st.dataframe(tabela, width="stretch", hide_index=True)
 
 
-def rascunho(grafico: str, fluxo=None):
+def leitura(grafico: str, fluxo=None):
     """So aparece quando o filtro e o recorte para o qual a frase foi escrita."""
     if texto := frase(grafico, fluxo, RECORTE_ATUAL):
-        st.markdown(f":orange-badge[RASCUNHO] {texto}")
+        st.markdown(f"**Leitura:** {texto}")
 
 
 def grafico_evolucao(df: pd.DataFrame, metrica: str, ini: int, fim: int):
@@ -274,7 +274,7 @@ for fluxo in fluxos:
     st.subheader(f"Evolução anual do {nome_metrica} por cultura")
     fig, tabela = grafico_evolucao(consultar("evolucao", fluxo, **filtros), metrica, ini, fim)
     mostrar(fig, f"evolucao-{fluxo}", tabela)
-    rascunho("evolucao", fluxo)
+    leitura("evolucao", fluxo)
 
     esquerda, direita = st.columns(2)
     with esquerda:
@@ -283,7 +283,7 @@ for fluxo in fluxos:
                                       r[metrica])
         mostrar(fig, f"paises-{fluxo}", tabela)
         st.caption(f"% do total da {fluxo.lower()} no filtro.")
-        rascunho("paises", fluxo)
+        leitura("paises", fluxo)
     with direita:
         st.subheader("Top 10 municípios")
         mun = consultar("top_municipios", fluxo, metrica, **filtros)
@@ -301,7 +301,7 @@ for fluxo in fluxos:
                       f"{compacto(x.fob, 'fob')}".replace("$", "\\$") for x in fora.itertuples()]
             st.caption("Fora do ranking, por não serem municípios, mas incluídos nos totais: "
                        + "; ".join(partes) + ".")
-        rascunho("municipios", fluxo)
+        leitura("municipios", fluxo)
 
 st.header("Exportação × importação")
 anos = list(range(ini, fim + 1))
@@ -331,7 +331,7 @@ else:
         tabela = tabela.map(lambda v: compacto(v, metrica)).reset_index(names="Ano")
         tabela["Ano"] = [rotulo_ano(a) for a in tabela["Ano"]]
         st.dataframe(tabela, width="stretch", hide_index=True)
-    rascunho("comparacao")
+    leitura("comparacao")
 
 st.divider()
 st.caption(f"Fonte: Comex Stat, MDIC/SECEX, base por município. Produtos no nível SH4 (posição de 4 dígitos). "
