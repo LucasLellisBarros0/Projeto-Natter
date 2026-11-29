@@ -1,0 +1,15 @@
+# PostgreSQL local (camada de serving).
+# Usuario e senha sao apenas de desenvolvimento local.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: comex
+      POSTGRES_PASSWORD: comex
+      POSTGRES_DB: comex
+    ports:
+      - "127.0.0.1:5433:5432"   # 5433 no host: a 5432 ja estava em uso na maquina
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:
