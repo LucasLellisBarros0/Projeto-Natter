@@ -20,7 +20,7 @@ Os arquivos são CSVs servidos por HTTP, com URL previsível por fluxo e ano (`E
 
 **Conversão rigorosa.** No DuckDB, `CAST('1.5' AS BIGINT)` devolve 2 e `lpad('12345', 4, '0')` devolve `1234`, sem erro. Por isso cada valor é conferido com regex antes de converter, e um valor fora do formato interrompe o script.
 
-**Write-audit-publish.** O Parquet é gravado localmente (write), o próprio arquivo gravado é auditado (audit) e só depois enviado ao S3 (publish). O motivo: a credencial não tem `s3:DeleteObject`, então um arquivo ruim no S3 não poderia ser removido. Se qualquer verificação falha, nada é enviado e o script termina com código 1. A exceção é uma falha de rede no meio do envio dos cinco arquivos: basta rodar de novo.
+**Write-audit-publish.** O Parquet é gravado localmente (write), o próprio arquivo gravado é auditado (audit) e só depois enviado ao S3 (publish). O motivo: a credencial não tem `s3:DeleteObject`, então um arquivo ruim no S3 não poderia ser removido. Se qualquer verificação falha, nada é enviado e o script termina com código 1. Um envio interrompido no meio é detectado pelo manifesto (abaixo).
 
 | Interrompe | Só avisa |
 |---|---|
@@ -33,6 +33,20 @@ Os arquivos são CSVs servidos por HTTP, com URL previsível por fluxo e ano (`E
 **Ordenação e row group pruning.** Os fatos são gravados ordenados por `co_sh4` e `co_ano`. O Parquet guarda o mínimo e o máximo de cada coluna por bloco (row group). Com o filtro empurrado para a leitura (predicate pushdown), o DuckDB descarta, sem ler, os blocos cujo intervalo não contém o código procurado. Para os 7 SH4 do escopo, só 6 de 126 blocos da exportação e 4 de 205 da importação podem conter dados.
 
 **Reexecução.** O silver é recriado por inteiro. Duas execuções sobre o mesmo bronze geraram arquivos idênticos (SHA-256).
+
+## Manifesto: prova de que a camada está consistente
+
+Uma camada são vários arquivos, e o S3 não os troca todos de uma vez. Se a rede cair no meio do envio, sobrariam versões misturadas. Por isso cada camada tem um `_manifesto.json` com nome, SHA-256, número de linhas e data/hora da execução de cada arquivo. Ele é enviado **por último, só quando tudo deu certo**: hashes batendo provam que a camada está consistente. É o mesmo princípio do `_SUCCESS` do Spark/Hadoop.
+
+Quem lê a camada confere antes os bytes que estão no S3 (SHA-256) e o número de linhas. Se algo não bate, o script para e diz quais arquivos e o que rodar de novo.
+
+| Onde o envio parou | O que fica no S3 | Conferência |
+|---|---|---|
+| Antes do primeiro arquivo | Versão anterior inteira, com o manifesto dela | Aprova |
+| No meio dos arquivos, ou antes do manifesto | Arquivos novos com o manifesto antigo | Recusa |
+| Na primeira publicação da camada | Arquivos sem manifesto | Recusa |
+
+O hash não é o ETag do S3, que em envio por partes não corresponde ao conteúdo. A conferência acontece no início: não protege contra alguém regravar a camada enquanto ela é lida.
 
 ## Decisões de modelagem
 
@@ -85,7 +99,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Cobrem as regras da captura (scripts 01 e 02), com um servidor HTTP local e um S3 falso, e do silver (script 03), com um bronze em miniatura. Não usam internet nem credenciais e não leem o `.env`.
+Cobrem as regras da captura (scripts 01 e 02), com um servidor HTTP local e um S3 falso, do silver (script 03), com um bronze em miniatura, e do manifesto, com envios interrompidos. Não usam internet nem credenciais e não leem o `.env`.
 
 ## Limitações
 

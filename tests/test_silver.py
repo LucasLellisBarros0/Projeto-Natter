@@ -77,6 +77,8 @@ def bronze(tmp_path, monkeypatch, s3, esperas):
     monkeypatch.setattr(silver, "DIR_SILVER", tmp_path / "silver")
     monkeypatch.setattr(silver, "conectar", lambda: duck.preparar(duckdb.connect()))
     monkeypatch.setattr(silver, "configurar_log", lambda: None)
+    s3.espelho = tmp_path / "s3"
+    monkeypatch.setattr(config, "LAKE", (s3.espelho / "teste_comex").as_posix() + "/")
     return Bronze(b)
 
 
@@ -94,9 +96,10 @@ def ler(tmp_path, nome, sql="SELECT * FROM t"):
     return duckdb.connect().execute(sql.replace("FROM t", f"FROM read_parquet('{arq}')")).fetchall()
 
 
-def test_publica_os_cinco_parquets(rodar, s3):
+def test_publica_os_cinco_parquets_e_o_manifesto(rodar, s3):
     assert rodar() == 0
-    assert set(s3.objetos) == {f"teste_comex/silver/{n}.parquet" for n in silver.PARQUETS}
+    assert set(s3.objetos) == {f"teste_comex/silver/{n}.parquet" for n in silver.PARQUETS} | {
+        "teste_comex/silver/_manifesto.json"}
 
 
 def test_tipos_e_zeros_a_esquerda(rodar, tmp_path):
@@ -210,11 +213,11 @@ def test_falha_de_envio_termina_com_1(rodar, s3):
     assert rodar() == 1
 
 
-def test_reexecucao_gera_o_mesmo_conteudo(rodar, s3):
+def test_reexecucao_gera_os_mesmos_parquets(rodar, s3):
     assert rodar() == 0
-    antes = dict(s3.objetos)
+    antes = {k: v for k, v in s3.objetos.items() if k.endswith(".parquet")}
     assert rodar() == 0
-    assert s3.objetos == antes
+    assert {k: v for k, v in s3.objetos.items() if k.endswith(".parquet")} == antes
 
 
 @pytest.mark.parametrize("expressao", [

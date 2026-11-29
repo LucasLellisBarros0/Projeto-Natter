@@ -1,4 +1,5 @@
 """Unico ponto de acesso ao S3. So opera dentro do prefixo individual."""
+import hashlib
 import logging
 import time
 from functools import lru_cache
@@ -16,8 +17,20 @@ TENTATIVAS = 3
 ESPERA_BASE = 2  # segundos: 2, 4, ...
 
 
-class FalhaEnvio(Exception):
+class FalhaS3(Exception):
     """O S3 nao respondeu ou recusou a operacao."""
+
+
+class FalhaEnvio(FalhaS3):
+    """Falha ao consultar ou enviar, esgotadas as tentativas."""
+
+
+class FalhaLeitura(FalhaS3):
+    """Falha ao ler um objeto."""
+
+
+class ObjetoInexistente(FalhaLeitura):
+    """O objeto nao existe."""
 
 
 @lru_cache(maxsize=1)
@@ -52,6 +65,32 @@ def existe(key: str) -> bool:
         raise FalhaEnvio(e.response["Error"]["Code"]) from e
     except BotoCoreError as e:
         raise FalhaEnvio(type(e).__name__) from e
+
+
+def _blocos(key: str, tamanho: int = 1024 * 1024):
+    """Le o objeto em blocos, sem carregar tudo na memoria."""
+    _exigir_prefixo(key)
+    try:
+        corpo = _cliente().get_object(Bucket=S3_BUCKET, Key=key)["Body"]
+        yield from corpo.iter_chunks(tamanho)
+    except ClientError as e:
+        if e.response["ResponseMetadata"]["HTTPStatusCode"] == 404:
+            raise ObjetoInexistente(key) from e
+        raise FalhaLeitura(e.response["Error"]["Code"]) from e
+    except (BotoCoreError, OSError) as e:
+        raise FalhaLeitura(type(e).__name__) from e
+
+
+def ler(key: str) -> bytes:
+    return b"".join(_blocos(key))
+
+
+def sha256(key: str) -> str:
+    """SHA-256 dos bytes que estao no S3 (o ETag nao serve: muda em envio por partes)."""
+    h = hashlib.sha256()
+    for bloco in _blocos(key):
+        h.update(bloco)
+    return h.hexdigest()
 
 
 def _enviar_uma_vez(local: Path, key: str) -> None:

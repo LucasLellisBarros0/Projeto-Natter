@@ -1,5 +1,6 @@
 """Ambiente de teste: sem credenciais, sem internet e sem S3 real."""
 import importlib
+import io
 import logging
 import os
 import threading
@@ -21,6 +22,7 @@ import boto3  # noqa: E402
 import pytest  # noqa: E402
 import requests  # noqa: E402
 from botocore.exceptions import ClientError  # noqa: E402
+from botocore.response import StreamingBody  # noqa: E402
 
 import config  # noqa: E402
 import http_utils  # noqa: E402
@@ -74,6 +76,23 @@ class S3Falso:
     def __init__(self):
         self.objetos, self.falhas, self.envios, self.corta = {}, 0, 0, False
         self.status_head = None
+        self.espelho = None     # pasta local, para o DuckDB ler o "S3"
+        self.morre_em = None    # nome de arquivo em que o processo e interrompido
+
+    def gravar(self, key, dados):
+        self.objetos[key] = dados
+        if self.espelho:
+            arq = self.espelho / key
+            arq.parent.mkdir(parents=True, exist_ok=True)
+            arq.write_bytes(dados)
+
+    def get_object(self, Bucket, Key):
+        assert Bucket == "bucket-de-teste"
+        if Key not in self.objetos:
+            raise ClientError({"Error": {"Code": "NoSuchKey"},
+                               "ResponseMetadata": {"HTTPStatusCode": 404}}, "GetObject")
+        dados = self.objetos[Key]
+        return {"Body": StreamingBody(io.BytesIO(dados), len(dados))}
 
     def head_object(self, Bucket, Key):
         assert Bucket == "bucket-de-teste"
@@ -85,13 +104,15 @@ class S3Falso:
 
     def upload_file(self, local, bucket, key):
         self.envios += 1
+        if self.morre_em and key.endswith(self.morre_em):
+            raise KeyboardInterrupt
         if self.falhas:
             self.falhas -= 1
             raise ClientError({"Error": {"Code": "SlowDown"},
                                "ResponseMetadata": {"HTTPStatusCode": 503}}, "PutObject")
         with open(local, "rb") as f:
             dados = f.read()
-        self.objetos[key] = dados[:-1] if self.corta else dados
+        self.gravar(key, dados[:-1] if self.corta else dados)
 
 
 @pytest.fixture

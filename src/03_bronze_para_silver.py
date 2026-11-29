@@ -2,7 +2,7 @@
 
 Padrao write-audit-publish: grava o Parquet local, audita o proprio arquivo gravado
 e so envia ao S3 se TODAS as verificacoes passarem. A credencial nao pode apagar
-objetos: um arquivo ruim no S3 nao poderia ser removido.
+objetos: um arquivo ruim no S3 nao poderia ser removido. O manifesto vai por ultimo.
 """
 import logging
 import sys
@@ -10,11 +10,11 @@ import sys
 import duckdb
 
 import config
-import s3_utils
+import manifesto
 from auditoria import Auditoria
 from captura import configurar_log
 from duck import conectar, linhas, um
-from s3_utils import FalhaEnvio
+from s3_utils import FalhaS3
 
 log = logging.getLogger("silver")
 
@@ -138,18 +138,6 @@ def auditar_cadastros(con, aud: Auditoria) -> None:
         aud.exigir(vazios == 0, f"{nome}: {vazios} linhas com campo obrigatório vazio")
 
 
-# ------------------------------------------------------------ publicacao
-
-def publicar() -> None:
-    """PUBLISH: so depois da auditoria o arquivo ganha nome definitivo e vai ao S3."""
-    for nome in PARQUETS:
-        destino = DIR_SILVER / f"{nome}.parquet"
-        (DIR_SILVER / f"{nome}.parquet.part").replace(destino)
-        key = s3_utils.chave("silver", destino.name)
-        s3_utils.enviar(destino, key)
-        log.info("publicado: %s (%.1f MB)", key, destino.stat().st_size / 1e6)
-
-
 def main() -> int:
     configurar_log()
     aud = Auditoria()
@@ -163,12 +151,12 @@ def main() -> int:
         if not aud.aprovada():
             log.error("nada foi enviado ao S3")
             return 1
-        publicar()
+        manifesto.publicar(con, "silver", DIR_SILVER, PARQUETS)
     except duckdb.Error as e:
         log.error("DuckDB: %s: %s; nada foi enviado ao S3", type(e).__name__, str(e)[:300])
         return 1
-    except FalhaEnvio as e:
-        log.error("S3: %s; rode de novo para completar a publicação", e)
+    except FalhaS3 as e:
+        log.error("S3: %s; publicação incompleta, rode de novo", e)
         return 1
     return 0
 
