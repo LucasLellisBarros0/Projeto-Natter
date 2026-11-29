@@ -10,6 +10,7 @@ import sys
 import duckdb
 
 import config
+import duck
 import manifesto
 from auditoria import Auditoria
 from captura import configurar_log
@@ -21,19 +22,15 @@ log = logging.getLogger("silver")
 CSV = "delim=';', header=true, all_varchar=true"
 MESTRES = f"{config.BRONZE}dados_mestres/"
 DIR_SILVER = config.RAIZ / "dados" / "silver"
-PARQUETS = ("exportacoes", "importacoes", "sh4", "paises", "municipios")
+PARQUETS = config.ARQUIVOS_SILVER
 
 
 def parcial(nome: str) -> str:
-    return (DIR_SILVER / f"{nome}.parquet.part").as_posix()
+    return duck.parcial(DIR_SILVER, nome)
 
 
 def gravar(con, nome: str, consulta: str) -> None:
-    """WRITE: Parquet local, ainda com nome provisorio."""
-    DIR_SILVER.mkdir(parents=True, exist_ok=True)
-    linhas(con, f"COPY ({consulta}) TO '{parcial(nome)}' (FORMAT parquet, COMPRESSION zstd)")
-    n = um(con, f"SELECT count(*) FROM read_parquet('{parcial(nome)}')")
-    log.info("%s: %d linhas gravadas localmente", nome, n)
+    duck.gravar(con, DIR_SILVER, nome, consulta)
 
 
 # ---------------------------------------------------------------- fatos

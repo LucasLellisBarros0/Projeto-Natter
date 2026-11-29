@@ -47,6 +47,9 @@ DIR_BRUTOS = RAIZ / "dados" / "brutos"   # fora do Git
 LAKE = f"s3://{S3_BUCKET}/{S3_PREFIX}"
 BRONZE, SILVER, GOLD = f"{LAKE}bronze/", f"{LAKE}silver/", f"{LAKE}gold/"
 
+ARQUIVOS_SILVER = ("exportacoes", "importacoes", "sh4", "paises", "municipios")
+ARQUIVOS_GOLD = ("fato_exportacoes", "fato_importacoes", "dim_ncm", "dim_paises", "dim_municipios")
+
 # Escopo de produtos: SH4 -> (cultura, categoria)
 SH4_ESCOPO = {
     "1201": ("Soja", "in natura"),

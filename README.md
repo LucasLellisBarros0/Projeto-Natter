@@ -34,6 +34,59 @@ Os arquivos são CSVs servidos por HTTP, com URL previsível por fluxo e ano (`E
 
 **Reexecução.** O silver é recriado por inteiro. Duas execuções sobre o mesmo bronze geraram arquivos idênticos (SHA-256).
 
+## Camada gold (silver → gold)
+
+`python src/04_silver_para_gold.py` confere o manifesto do silver, filtra o escopo e publica o modelo estrela em `gold/`, com o mesmo write-audit-publish.
+
+```
+                    dim_ncm
+                  PK co_sh4
+                      │ 1
+                      │ N
+ dim_paises 1 ── N  FATOS  N ── 1 dim_municipios
+ PK co_pais    fato_exportacoes    PK co_mun
+               fato_importacoes
+   grão: ano + mês + SH4 + país + município
+```
+
+| Tabela | Linhas (até out/2026) |
+|---|---:|
+| `fato_exportacoes` | 221.524 |
+| `fato_importacoes` | 10.236 |
+| `dim_ncm` | 1.274 |
+| `dim_paises` | 281 |
+| `dim_municipios` | 5.570 |
+
+**Escopo.** A fato é filtrada por SH4 com `SEMI JOIN`, que não pode multiplicar linhas. As dimensões vão inteiras; `cultura` e `categoria` só são preenchidas no escopo.
+
+| SH4 | Descrição na fonte | Cultura | Categoria |
+|---|---|---|---|
+| 1201 | Soja, mesmo triturada | Soja | in natura |
+| 2304 | Tortas e outros resíduos sólidos da extração do óleo de soja | Soja | derivado |
+| 1507 | Óleo de soja e respectivas fracções, mesmo refinados, mas não quimicamente modificados | Soja | derivado |
+| 1005 | Milho | Milho | in natura |
+| 5201 | Algodão, não cardado nem penteado | Algodão | in natura |
+| 5202 | Desperdícios de algodão (incluídos os desperdícios de fios e fiapos) | Algodão | derivado |
+| 5203 | Algodão cardado ou penteado | Algodão | derivado |
+
+Derivados de milho (1102, 1103, 1104, 1108, 1515) ficam fora: cada um desses SH4 mistura milho com outros produtos, e a base municipal não tem o SH6 para separar.
+
+**FOB ou peso negativo no escopo interrompe o script. É o comportamento esperado.** A mensagem lista cada linha (`co_ano`, `co_mes`, `co_sh4`, `co_pais`, `co_mun`, `vl_fob` e `kg_liquido`) para investigação, e o gold anterior continua no S3. O script não decide sozinho se é estorno ou erro da fonte. A busca é feita no silver, antes do `SUM`, porque depois de somado um negativo some dentro de um positivo.
+
+**Códigos sem cadastro.** Hoje não há nenhum. Se surgir, o país ou município ganha uma linha "Não identificado (código X)", com aviso e o FOB envolvido, e o total se mantém. O município usa a UF da própria fato (`ND` se houver mais de uma). Uma UF inteira sem cadastro interrompe: indicaria diferença de codificação.
+
+| Interrompe | Só avisa |
+|---|---|
+| Silver não confere com o manifesto | Código sem cadastro isolado |
+| Negativo no escopo | SH4 do escopo sem linhas em um fluxo |
+| Linhas, FOB ou kg do gold diferentes do silver no escopo | Peso zero com FOB maior que zero |
+| **Soma com joins diferente da soma sem joins** | Município `EX` ou `ND` (válidos na fonte, mantidos) |
+| Chave primária repetida, nulo, chave estrangeira sem par | |
+| SH4 do escopo fora do cadastro; UF da fato diferente do cadastro | |
+| `cultura`/`categoria` diferentes do escopo configurado | |
+
+**Reexecução.** O gold é recriado por inteiro; duas execuções geraram Parquets idênticos (SHA-256).
+
 ## Manifesto: prova de que a camada está consistente
 
 Uma camada são vários arquivos, e o S3 não os troca todos de uma vez. Se a rede cair no meio do envio, sobrariam versões misturadas. Por isso cada camada tem um `_manifesto.json` com nome, SHA-256, número de linhas e data/hora da execução de cada arquivo. Ele é enviado **por último, só quando tudo deu certo**: hashes batendo provam que a camada está consistente. É o mesmo princípio do `_SUCCESS` do Spark/Hadoop.
@@ -56,7 +109,7 @@ Código com zero à esquerda é texto (SH4, país); código sem zero à esquerda
 
 ### Uma linha por SH4
 
-O cadastro SH traz uma linha por SH6 (6.620). A soja (1201) tem três, e um join direto triplicaria seus valores. O silver reduz o cadastro a 1.274 linhas, uma por SH4, e interrompe se sobrar repetição.
+O cadastro SH traz uma linha por SH6 (6.620). A soja (1201) tem três, e um join direto triplicaria seus valores. Medido no gold: juntar o cadastro cru levaria o FOB exportado do escopo de US$ 809,2 bi para US$ 1,97 trilhão, sem nenhum erro. O silver reduz o cadastro a 1.274 linhas, uma por SH4, e interrompe se sobrar repetição.
 
 ### Código do município: SECEX, não IBGE
 
@@ -99,7 +152,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Cobrem as regras da captura (scripts 01 e 02), com um servidor HTTP local e um S3 falso, do silver (script 03), com um bronze em miniatura, e do manifesto, com envios interrompidos. Não usam internet nem credenciais e não leem o `.env`.
+Cobrem as regras da captura (scripts 01 e 02), com um servidor HTTP local e um S3 falso, do silver e do gold (scripts 03 e 04), com um bronze em miniatura, e do manifesto, com envios interrompidos. Não usam internet nem credenciais e não leem o `.env`.
 
 ## Limitações
 
@@ -112,4 +165,4 @@ Cobrem as regras da captura (scripts 01 e 02), com um servidor HTTP local e um S
 
 ## Validação
 
-FOB, peso e número de linhas do silver são conferidos com os totais publicados pela fonte, para todos os anos, a cada execução do script 03 (102 comparações, nenhuma divergência). Na exploração, a conferência de 2010, 2024 e 2026 está em [docs/conferencia_totais.md](docs/conferencia_totais.md).
+FOB, peso e número de linhas do silver são conferidos com os totais publicados pela fonte, para todos os anos, a cada execução do script 03 (102 comparações, nenhuma divergência). O gold foi comparado, linha a linha, com os CSVs originais filtrados e agregados de forma independente: nenhuma diferença. Na exploração, a conferência de 2010, 2024 e 2026 está em [docs/conferencia_totais.md](docs/conferencia_totais.md).

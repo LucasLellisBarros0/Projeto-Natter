@@ -1,7 +1,12 @@
 """Conexao DuckDB em memoria, com leitura do S3 e macros de conversao rigorosa."""
+import logging
+from pathlib import Path
+
 import duckdb
 
 import config
+
+log = logging.getLogger("duck")
 
 # lpad corta o excesso em silencio ('12345' -> '1234') e CAST arredonda ('1.5' -> 2).
 # Por isso o formato e conferido antes: valor estranho interrompe o script.
@@ -29,6 +34,19 @@ def linhas(con, sql: str, parametros=None) -> list[tuple]:
 def um(con, sql: str, parametros=None):
     """Primeira coluna da primeira linha."""
     return linhas(con, sql, parametros)[0][0]
+
+
+def parcial(pasta: Path, nome: str) -> str:
+    return (pasta / f"{nome}.parquet.part").as_posix()
+
+
+def gravar(con, pasta: Path, nome: str, consulta: str) -> None:
+    """WRITE: Parquet local, ainda com nome provisorio."""
+    pasta.mkdir(parents=True, exist_ok=True)
+    arquivo = parcial(pasta, nome)
+    linhas(con, f"COPY ({consulta}) TO '{arquivo}' (FORMAT parquet, COMPRESSION zstd)")
+    n = um(con, f"SELECT count(*) FROM read_parquet('{arquivo}')")
+    log.info("%s: %d linhas gravadas localmente", nome, n)
 
 
 def preparar(con):
