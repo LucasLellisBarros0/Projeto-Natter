@@ -23,6 +23,8 @@ import pytest  # noqa: E402
 import requests  # noqa: E402
 from botocore.exceptions import ClientError  # noqa: E402
 from botocore.response import StreamingBody  # noqa: E402
+from sqlalchemy import create_engine, text  # noqa: E402
+from sqlalchemy.exc import OperationalError  # noqa: E402
 
 import config  # noqa: E402
 import http_utils  # noqa: E402
@@ -113,6 +115,28 @@ class S3Falso:
         with open(local, "rb") as f:
             dados = f.read()
         self.gravar(key, dados[:-1] if self.corta else dados)
+
+
+# Credencial de desenvolvimento do docker-compose, publica no repositorio.
+SERVIDOR = "postgresql+psycopg://comex:comex@127.0.0.1:5433/"
+BANCO_DE_TESTE = "comex_teste"
+
+
+@pytest.fixture(scope="session")
+def banco_de_teste():
+    """URL do banco comex_teste (criado se faltar). Nunca usa o banco comex."""
+    admin = create_engine(SERVIDOR + "comex", isolation_level="AUTOCOMMIT",
+                          connect_args={"connect_timeout": 3})
+    try:
+        with admin.connect() as c:
+            if not c.execute(text("SELECT 1 FROM pg_database WHERE datname = :b"),
+                             {"b": BANCO_DE_TESTE}).scalar():
+                c.execute(text(f"CREATE DATABASE {BANCO_DE_TESTE}"))
+    except OperationalError:
+        pytest.skip("PRECISA DO POSTGRESQL: container fora do ar; rode 'docker compose up -d'")
+    finally:
+        admin.dispose()
+    return SERVIDOR + BANCO_DE_TESTE
 
 
 @pytest.fixture

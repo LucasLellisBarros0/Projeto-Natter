@@ -4,6 +4,32 @@
 
 Pipeline de dados do comércio exterior brasileiro (Comex Stat), por município, de 2010 ao ano mais recente disponível. Descobertas da exploração: [docs/exploracao.md](docs/exploracao.md).
 
+## Instalação
+
+Pré-requisitos: Python 3.10+, Docker e credenciais AWS com acesso ao prefixo.
+
+```powershell
+python -m venv .venv
+.venv\Scripts\activate          # Linux/Mac: source .venv/bin/activate
+pip install -r requirements.txt
+copy .env.example .env          # preencher; o .env nunca vai para o Git
+docker compose up -d            # PostgreSQL 16 em 127.0.0.1:5433
+```
+
+O PostgreSQL usa a porta 5433 (a 5432 costuma estar ocupada), só é acessível da própria máquina, e a senha do `docker-compose.yml` é apenas de desenvolvimento. Use `127.0.0.1` na `PG_URL`, e não `localhost`: a porta só é publicada em IPv4, e na máquina de desenvolvimento `localhost` tentava IPv6 antes e levava 10 s para conectar.
+
+## Execução (nesta ordem)
+
+```powershell
+python src/01_captura_comercio.py        # site -> bronze
+python src/02_captura_dados_mestres.py   # site -> bronze
+python src/03_bronze_para_silver.py      # bronze -> silver
+python src/04_silver_para_gold.py        # silver -> gold
+python src/05_carga_postgres.py          # gold -> PostgreSQL
+```
+
+Cada script depende só da saída do anterior, pode ser rodado de novo e termina com código 1 se algo falhar.
+
 ## Fonte e mecanismo de download
 
 Os arquivos são CSVs servidos por HTTP, com URL previsível por fluxo e ano (`EXP_<ano>_MUN.csv` e `IMP_<ano>_MUN.csv`). Dois comportamentos do servidor exigiram tratamento.
@@ -87,6 +113,46 @@ Derivados de milho (1102, 1103, 1104, 1108, 1515) ficam fora: cada um desses SH4
 
 **Reexecução.** O gold é recriado por inteiro; duas execuções geraram Parquets idênticos (SHA-256).
 
+## Carga no PostgreSQL (gold → serving)
+
+`python src/05_carga_postgres.py` confere o manifesto do gold, lê os Parquets do S3 com DuckDB e carrega as cinco tabelas com SQLAlchemy ([src/db_models.py](src/db_models.py)).
+
+**Uma única transação.** Criar as tabelas (se faltarem), `TRUNCATE`, inserir dimensões e depois fatos em lotes de 10.000, validar e só então `COMMIT`. A validação roda **antes** do `COMMIT`: qualquer problema faz `ROLLBACK` e o banco fica como estava. Quem consulta nunca vê uma carga pela metade.
+
+| Coluna das fatos | Tipo | Restrições |
+|---|---|---|
+| `co_ano` | SMALLINT | PK; `>= 2010` |
+| `co_mes` | SMALLINT | PK; 1 a 12 |
+| `co_sh4` | VARCHAR(4) | PK; FK → `dim_ncm` |
+| `co_pais` | VARCHAR(3) | PK; FK → `dim_paises` |
+| `co_mun` | INTEGER | PK; FK → `dim_municipios` |
+| `kg_liquido` | BIGINT | `>= 0` |
+| `vl_fob` | BIGINT | `>= 0` |
+
+Tudo `NOT NULL`. `BIGINT` porque uma linha do escopo tem 2.386.702.473 kg, acima do limite do `INTEGER`. A chave primária composta recusa duplicatas. As dimensões têm CHECK de formato dos códigos e das categorias, e o código do município vem da fonte, nunca é gerado pelo banco.
+
+**Validação, 44 verificações na carga atual:** linhas de cada tabela; linhas, FOB e kg de cada fato por ano (gold no DuckDB × PostgreSQL); conteúdo das dimensões; soma com joins igual à soma sem joins.
+
+**Estrutura antiga.** `create_all` não altera tabelas existentes. Se o banco tiver colunas, chaves ou restrições diferentes do modelo, o script para, diz quais e sugere:
+
+```powershell
+python src/05_carga_postgres.py --recriar
+```
+
+Essa opção apaga e recria as cinco tabelas, só quando pedida e na mesma transação: se a carga falhar, as tabelas antigas voltam. O `DROP` é sem `CASCADE`, então, se algo depender delas (uma view, por exemplo), o banco recusa em vez de apagar junto. Outras tabelas não são tocadas.
+
+**Reexecução.** Duas cargas seguidas deram o mesmo conteúdo (MD5 de todas as linhas, ordenadas pela chave):
+
+| Tabela | Linhas | FOB (US$) | Peso (kg) | MD5 nas duas cargas |
+|---|---:|---:|---:|---|
+| `fato_exportacoes` | 221.524 | 809.176.361.276 | 2.014.161.981.648 | `8cacee9046dffb99d6199f80ad623ec5` |
+| `fato_importacoes` | 10.236 | 9.065.313.011 | 32.957.300.456 | `5106ca04fd465dd74b7012fc60ba5228` |
+| `dim_ncm` | 1.274 | | | `761a10ee5abbeb8fb109da4877d326ab` |
+| `dim_paises` | 281 | | | `a1d2e9b0ff1b71c270ae974a59845a95` |
+| `dim_municipios` | 5.570 | | | `e6b35f782e372b76dcd121c8fdd60edf` |
+
+Valores de 28/11/2026; mudam quando a fonte publica ou revisa meses.
+
 ## Manifesto: prova de que a camada está consistente
 
 Uma camada são vários arquivos, e o S3 não os troca todos de uma vez. Se a rede cair no meio do envio, sobrariam versões misturadas. Por isso cada camada tem um `_manifesto.json` com nome, SHA-256, número de linhas e data/hora da execução de cada arquivo. Ele é enviado **por último, só quando tudo deu certo**: hashes batendo provam que a camada está consistente. É o mesmo princípio do `_SUCCESS` do Spark/Hadoop.
@@ -152,7 +218,9 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Cobrem as regras da captura (scripts 01 e 02), com um servidor HTTP local e um S3 falso, do silver e do gold (scripts 03 e 04), com um bronze em miniatura, e do manifesto, com envios interrompidos. Não usam internet nem credenciais e não leem o `.env`.
+Cobrem as regras da captura (scripts 01 e 02), com um servidor HTTP local e um S3 falso, do silver e do gold (scripts 03 e 04), com um bronze em miniatura, do manifesto, com envios interrompidos, e da carga (script 05), num PostgreSQL real. Não usam internet nem credenciais AWS e não leem o `.env`. Os da carga usam o banco `comex_teste`, criado no container do `docker-compose.yml`, e nunca tocam no banco `comex`.
+
+Sem o container, os testes que precisam do PostgreSQL são **pulados, não aprovados**: o resumo do pytest mostra `skipped` e, com `-rs` (já ligado no `pytest.ini`), o motivo `PRECISA DO POSTGRESQL`. Para rodar todos: `docker compose up -d`.
 
 ## Limitações
 
@@ -161,6 +229,8 @@ Cobrem as regras da captura (scripts 01 e 02), com um servidor HTTP local e um S
 
 ## Próximos passos
 
+- Carga com tabelas auxiliares e troca de nomes (swap), para não travar o app durante a recarga: hoje o `TRUNCATE` bloqueia as consultas até o `COMMIT`, cerca de 20 s.
+- Migrações com Alembic, no lugar de `--recriar`, quando o modelo mudar.
 - Derivar o código IBGE do município para mapas e cruzamentos (regra verificada em [docs/exploracao.md](docs/exploracao.md)).
 
 ## Validação
