@@ -1,0 +1,436 @@
+
+======================================================================
+P1 colunas
+exp10 ['CO_ANO', 'CO_MES', 'SH4', 'CO_PAIS', 'SG_UF_MUN', 'CO_MUN', 'KG_LIQUIDO', 'VL_FOB'] 729644 linhas
+exp24 ['CO_ANO', 'CO_MES', 'SH4', 'CO_PAIS', 'SG_UF_MUN', 'CO_MUN', 'KG_LIQUIDO', 'VL_FOB'] 1144828 linhas
+imp24 ['CO_ANO', 'CO_MES', 'SH4', 'CO_PAIS', 'SG_UF_MUN', 'CO_MUN', 'KG_LIQUIDO', 'VL_FOB'] 1729056 linhas
+ncm ['CO_SH6', 'NO_SH6_POR', 'NO_SH6_ESP', 'NO_SH6_ING', 'CO_SH4', 'NO_SH4_POR', 'NO_SH4_ESP', 'NO_SH4_ING', 'CO_SH2', 'NO_SH2_POR', 'NO_SH2_ESP', 'NO_SH2_ING', 'CO_NCM_SECROM', 'NO_SEC_POR', 'NO_SEC_ESP', 'NO_SEC_ING'] 6620 linhas
+pais ['CO_PAIS', 'CO_PAIS_ISON3', 'CO_PAIS_ISOA3', 'NO_PAIS', 'NO_PAIS_ING', 'NO_PAIS_ESP'] 281 linhas
+mun ['CO_MUN_GEO', 'NO_MUN', 'NO_MUN_MIN', 'SG_UF'] 5570 linhas
+tot_exp ['ARQUIVO', 'CO_ANO', 'KG_LIQUIDO', 'VL_FOB', 'NUMERO_LINHAS'] 30 linhas
+
+======================================================================
+P2 acentos com latin-1
+
+# municipios
+CO_MUN_GEO    NO_MUN NO_MUN_MIN SG_UF
+   5308707   GOIANIA    Goiânia    GO
+   3450308 SAO PAULO  São Paulo    SP
+
+======================================================================
+P3 linhas por SH4
+
+# total
+ linhas  sh6  sh4
+   6620 6620 1274
+
+# 1201
+CO_SH6                                   NO_SH6_POR CO_SH4            NO_SH4_POR CO_SH2
+120100                        Soja, mesmo triturada   1201 Soja, mesmo triturada     12
+120110        Soja, mesmo triturada, para semeadura   1201 Soja, mesmo triturada     12
+120190 Soja, mesmo triturada, exceto para semeadura   1201 Soja, mesmo triturada     12
+
+# SH4 com mais de 1 combinacao de atributos no nivel SH4
+Empty DataFrame
+Columns: [CO_SH4, n]
+Index: []
+
+# nulos
+ sh4  ds
+   0   0
+
+======================================================================
+P4 formato SH4
+
+# exp10
+ tam      n  com_zero
+   4 729644     41740
+
+# exp10 SH4 fora do cadastro
+Empty DataFrame
+Columns: [SH4, n, fob]
+Index: []
+
+# exp10 escopo
+ SH4    n       fob_mi      mi_t
+1201 2083 11042.999979 29.073156
+2304 1254  4718.533240 13.666099
+1005 1236  2214.738258 10.818733
+1507  717  1352.429047  1.563761
+5201 1483   821.480301  0.512412
+5202   56     0.462155  0.000461
+5203   21     0.025326  0.000003
+
+# exp24
+ tam       n  com_zero
+   4 1144828    154244
+
+# exp24 SH4 fora do cadastro
+Empty DataFrame
+Columns: [SH4, n, fob]
+Index: []
+
+# exp24 escopo
+ SH4    n       fob_mi      mi_t
+1201 5218 42949.763522 98.814516
+2304 1887  9688.780048 23.133802
+1005 5274  8177.075971 39.783168
+5201 3027  5154.943171  2.774346
+1507 1956  1311.631569  1.367217
+5202  141    14.788594  0.018255
+5203   14     0.121839  0.000024
+
+# imp10
+ tam       n  com_zero
+   4 1214230     13187
+
+# imp10 SH4 fora do cadastro
+Empty DataFrame
+Columns: [SH4, n, fob]
+Index: []
+
+# imp10 escopo
+ SH4   n    fob_mi     mi_t
+1005 281 75.980478 0.462539
+5201  84 68.304513 0.039222
+1201  44 43.559209 0.117840
+1507  36 13.936863 0.016255
+2304  35 12.874167 0.039475
+5202  51  1.622722 0.001576
+5203  17  0.194904 0.000046
+
+# imp24
+ tam       n  com_zero
+   4 1729056     18354
+
+# imp24 SH4 fora do cadastro
+Empty DataFrame
+Columns: [SH4, n, fob]
+Index: []
+
+# imp24 escopo
+ SH4   n     fob_mi     mi_t
+1201  76 323.190871 0.820962
+1005 275 292.523426 1.634926
+1507 118  84.307532 0.099180
+5201  29   4.415680 0.001104
+5202 125   3.826505 0.008161
+5203  40   1.729442 0.000478
+2304  14   0.537547 0.000670
+
+# tam no NCM_SH
+ tam    n
+   4 6620
+
+======================================================================
+P5 municipio
+
+# unicidade UF_MUN
+   n    d
+5570 5570
+
+# exp10 UFs com codigos sem cadastro (todos os produtos)
+Empty DataFrame
+Columns: [uf, codigos, sem_cadastro, fob_mi_sem]
+Index: []
+
+# exp10 UF da fato x UF do cadastro divergentes
+Empty DataFrame
+Columns: [uf_fato, uf_cad, pref, n, fob_mi]
+Index: []
+
+# exp24 UFs com codigos sem cadastro (todos os produtos)
+Empty DataFrame
+Columns: [uf, codigos, sem_cadastro, fob_mi_sem]
+Index: []
+
+# exp24 UF da fato x UF do cadastro divergentes
+Empty DataFrame
+Columns: [uf_fato, uf_cad, pref, n, fob_mi]
+Index: []
+
+# imp10 UFs com codigos sem cadastro (todos os produtos)
+Empty DataFrame
+Columns: [uf, codigos, sem_cadastro, fob_mi_sem]
+Index: []
+
+# imp10 UF da fato x UF do cadastro divergentes
+Empty DataFrame
+Columns: [uf_fato, uf_cad, pref, n, fob_mi]
+Index: []
+
+# imp24 UFs com codigos sem cadastro (todos os produtos)
+Empty DataFrame
+Columns: [uf, codigos, sem_cadastro, fob_mi_sem]
+Index: []
+
+# imp24 UF da fato x UF do cadastro divergentes
+Empty DataFrame
+Columns: [uf_fato, uf_cad, pref, n, fob_mi]
+Index: []
+
+# prefixo por UF: fatos
+uf prefixos
+AC       12
+AL       27
+AM       13
+AP       16
+BA       29
+CE       23
+DF       54
+ES       32
+EX       93
+GO       53
+MA       21
+MG       31
+MS       52
+MT       51
+ND       99
+PA       15
+PB       25
+PE       26
+PI       22
+PR       41
+RJ       33
+RN       24
+RO       11
+RR       14
+RS       43
+SC       42
+SE       28
+SP       34
+TO       17
+
+# prefixo por UF: cadastro
+uf prefixos   n
+AC       12  22
+AL       27 102
+AM       13  62
+AP       16  16
+BA       29 417
+CE       23 184
+DF       54   1
+ES       32  78
+EX       93   1
+GO       53 246
+MA       21 217
+MG       31 853
+MS       52  78
+MT       51 141
+ND       99   1
+PA       15 144
+PB       25 223
+PE       26 185
+PI       22 223
+PR       41 399
+RJ       33  92
+RN       24 167
+RO       11  52
+RR       14  15
+RS       43 497
+SC       42 295
+SE       28  75
+SP       34 645
+TO       17 139
+
+# conhecidos
+CO_MUN_GEO    NO_MUN NO_MUN_MIN SG_UF
+   5107925   SORRISO    Sorriso    MT
+   5203702  DOURADOS   Dourados    MS
+   3425904   JUNDIAI    Jundiaí    SP
+   5318805 RIO VERDE  Rio Verde    GO
+   5400108  BRASILIA   Brasília    DF
+   3450308 SAO PAULO  São Paulo    SP
+
+======================================================================
+P6 pais
+
+# unicidade
+  n   d  nulos  iso
+281 281      0  252
+
+# exp10 orfaos
+Empty DataFrame
+Columns: [CO_PAIS, n, fob]
+Index: []
+
+# exp24 orfaos
+Empty DataFrame
+Columns: [CO_PAIS, n, fob]
+Index: []
+
+# imp10 orfaos
+Empty DataFrame
+Columns: [CO_PAIS, n, fob]
+Index: []
+
+# imp24 orfaos
+Empty DataFrame
+Columns: [CO_PAIS, n, fob]
+Index: []
+
+======================================================================
+P7 grao
+
+# exp10
+ linhas   grao  grao_uf
+ 729644 729644   729644
+
+# exp10 repetidos: amostra
+Empty DataFrame
+Columns: [CO_ANO, CO_MES, SH4, CO_PAIS, SG_UF_MUN, CO_MUN, KG_LIQUIDO, VL_FOB]
+Index: []
+
+# exp10 medidas suspeitas
+ fob_ruim  kg_ruim  neg  kg_zero  fob_zero m0 m1
+        0        0    0    43514       774 01 12
+
+# exp24
+ linhas    grao  grao_uf
+1144828 1144828  1144828
+
+# exp24 repetidos: amostra
+Empty DataFrame
+Columns: [CO_ANO, CO_MES, SH4, CO_PAIS, SG_UF_MUN, CO_MUN, KG_LIQUIDO, VL_FOB]
+Index: []
+
+# exp24 medidas suspeitas
+ fob_ruim  kg_ruim  neg  kg_zero  fob_zero m0 m1
+        0        0    0    81265      2664 01 12
+
+# imp10
+ linhas    grao  grao_uf
+1214230 1214230  1214230
+
+# imp10 repetidos: amostra
+Empty DataFrame
+Columns: [CO_ANO, CO_MES, SH4, CO_PAIS, SG_UF_MUN, CO_MUN, KG_LIQUIDO, VL_FOB]
+Index: []
+
+# imp10 medidas suspeitas
+ fob_ruim  kg_ruim  neg  kg_zero  fob_zero m0 m1
+        0        0    0    86836      1110 01 12
+
+# imp24
+ linhas    grao  grao_uf
+1729056 1729056  1729056
+
+# imp24 repetidos: amostra
+Empty DataFrame
+Columns: [CO_ANO, CO_MES, SH4, CO_PAIS, SG_UF_MUN, CO_MUN, KG_LIQUIDO, VL_FOB]
+Index: []
+
+# imp24 medidas suspeitas
+ fob_ruim  kg_ruim  neg  kg_zero  fob_zero m0 m1
+        0        0    0   187491      2222 01 12
+
+======================================================================
+Peso zero
+
+# exp10
+ kg0_fob   fob_kg0  escopo_kg0_fob  escopo_fob_kg0
+   42944 340162236               4            2528
+
+# exp24
+ kg0_fob  fob_kg0  escopo_kg0_fob  escopo_fob_kg0
+   79342 86953966             169           29441
+
+# imp10
+ kg0_fob    fob_kg0  escopo_kg0_fob  escopo_fob_kg0
+   85857 1624325332               2              68
+
+# imp24
+ kg0_fob    fob_kg0  escopo_kg0_fob  escopo_fob_kg0
+  185579 1240202116               5           36424
+
+======================================================================
+P8 descricoes
+
+# escopo
+CO_SH4                                                                             NO_SH4_POR
+  1005                                                                                  Milho
+  1201                                                                  Soja, mesmo triturada
+  1507 Óleo de soja e respectivas fracções, mesmo refinados, mas não quimicamente modificados
+  2304                           Tortas e outros resíduos sólidos da extração do óleo de soja
+  5201                                                      Algodão, não cardado nem penteado
+  5202                   Desperdícios de algodão (incluídos os desperdícios de fios e fiapos)
+  5203                                                            Algodão cardado ou penteado
+
+# SH6 do escopo
+CO_SH4 CO_SH6                                                                            NO_SH6_POR
+  1005 100510                                                                  Milho para semeadura
+  1005 100590                                                          Milho, exceto para semeadura
+  1201 120100                                                                 Soja, mesmo triturada
+  1201 120110                                                 Soja, mesmo triturada, para semeadura
+  1201 120190                                          Soja, mesmo triturada, exceto para semeadura
+  1507 150710                                                Óleo de soja, em bruto, mesmo degomado
+  1507 150790 Óleo de soja e respectivas frações, mesmo refinados, mas não quimicamente modificados
+  2304 230400                          Tortas e outros resíduos sólidos da extração do óleo de soja
+  5201 520100                                                     Algodão, não cardado nem penteado
+  5202 520210                                                       Desperdícios de fios de algodão
+  5202 520291                                                     Desperdícios de fiapos de algodão
+  5202 520299                                                        Outros desperdícios de algodão
+  5203 520300                                                           Algodão cardado ou penteado
+
+# mistos
+CO_SH4 CO_SH6                                                                                 NO_SH6_POR
+  1102 110210                                                                         Farinha de centeio
+  1102 110220                                                                           Farinha de milho
+  1102 110230                                                                           Farinha de arroz
+  1102 110290                                                                  Farinha de outros cereais
+  1103 110311                                                                 Grumos e sêmolas, de trigo
+  1103 110312                                                                 Grumos e sêmolas, de aveia
+  1103 110313                                                                 Grumos e sêmolas, de milho
+  1103 110314                                                                 Grumos e sêmolas, de arroz
+  1103 110319                                                        Grumos e sêmolas, de outros cereais
+  1103 110320                                                                         Pellets de cereais
+  1103 110321                                                                           Pellets de trigo
+  1103 110329                                                                  Pellets de outros cereais
+  1104 110411                                                    Grãos de cevada, esmagados ou em flocos
+  1104 110412                                                     Grãos de aveia, esmagados ou em flocos
+  1104 110419                                            Grãos de outros cereais, esmagados ou em flocos
+  1104 110421                                   Grãos de cevada, descascados, em pérolas, cortados, etc.
+  1104 110422                 Grãos de aveia trabalhados (descascados, em pérolas, cortados ou partidos)
+  1104 110423                 Grãos de milho trabalhados (descascados, em pérolas, cortados ou partidos)
+  1104 110429        Grãos de outros cereais trabalhados (descascados, em pérolas, cortados ou partidos)
+  1104 110430                                Germes de cereais, inteiros, esmagados, em flocos ou moídos
+  1108 110811                                                                             Amido de trigo
+  1108 110812                                                                             Amido de milho
+  1108 110813                                                                           Fécula de batata
+  1108 110814                                                                         Fécula de mandioca
+  1108 110819                                                                    Outros amidos e féculas
+  1108 110820                                                                                    Inulina
+  1515 151511                                                                  Óleo de linhaça, em bruto
+  1515 151519 Outros óleos de linhaça e respectivas frações, mesmo refinados, mas não quimicamente mo...
+  1515 151521                                                                    Óleo de milho, em bruto
+  1515 151529 Outros óleos de milho e respectivas frações, mesmo refinados, mas não quimicamente modi...
+  1515 151530    Óleo de rícino e respectivas frações, mesmo refinados, mas não quimicamente modificados
+  1515 151540                                                                             Óleo de tungue
+  1515 151550  Óleo de gergelim e respectivas frações, mesmo refinados, mas não quimicamente modificados
+  1515 151560                                                                             Óleo de jojoba
+  1515 151590 Outras gorduras e óleos vegetais fixos e respectivas frações, mesmo refinados, mas não ...
+
+======================================================================
+Bonus: conferencia e tamanho
+
+# EXP_2010
+ dif_fob  dif_kg  dif_linhas  linhas_escopo
+     0.0     0.0           0           6850
+
+# EXP_2024
+ dif_fob  dif_kg  dif_linhas  linhas_escopo
+     0.0     0.0           0          17517
+
+# IMP_2010
+ dif_fob  dif_kg  dif_linhas  linhas_escopo
+     0.0     0.0           0            548
+
+# IMP_2024
+ dif_fob  dif_kg  dif_linhas  linhas_escopo
+     0.0     0.0           0            677
+
+# totais ultimos anos
+         ARQUIVO CO_ANO   KG_LIQUIDO       VL_FOB NUMERO_LINHAS
+EXP_2026_MUN.csv   2026 723912619386 321884033807       1005538
+EXP_2025_MUN.csv   2025 859827661441 348278462500       1207088
+EXP_2024_MUN.csv   2024 809834588105 337046161710       1144828
