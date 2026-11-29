@@ -1,9 +1,12 @@
-requests>=2.31
-boto3>=1.34
-python-dotenv>=1.0
-duckdb>=1.1
-SQLAlchemy>=2.0
-psycopg[binary]>=3.1
-pandas>=2.0
-streamlit>=1.35
-plotly>=5.20
+# Dependencias diretas, nas versoes testadas (Python 3.13). Exigem Python 3.11 ou mais novo.
+requests==2.34.2
+boto3==1.44.13
+python-dotenv==1.2.4
+duckdb==2.0.1
+SQLAlchemy==2.1.9
+psycopg[binary]==3.3.9
+pandas==3.1.1
+streamlit==1.67.0
+plotly==7.2.0
+# Raizes de certificado: minimo, e nao versao fixa, para receber revogacoes e raizes novas
+certifi>=2026.11.20
