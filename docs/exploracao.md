@@ -38,6 +38,18 @@ No escopo o efeito é desprezível (US$ 29 mil em US$ 67,3 bi na exportação de
 - **Códigos especiais:** EX (exterior, 93) e ND (não declarado, 99) existem em UF_MUN como municípios; em EXP 2024 há 47 linhas, nenhuma no escopo.
 - `HEAD` funciona e `Last-Modified` vem preenchido: habilita a melhoria futura de baixar só o que mudou.
 
+## Perfil do bronze completo (2010 a out/2026)
+
+Feito antes de desenhar silver e gold, sobre 15.416.883 linhas de exportação e 25.160.479 de importação:
+
+- Zero nulos, zero códigos fora do formato, zero grãos repetidos, zero órfãos (país, município, SH4) e zero divergências de UF.
+- Um FOB negativo: importação de out/2026, SH4 8308, país 249, Curitiba (4106902), US$ -1, peso 0. Fora do escopo.
+- Maior peso em uma linha: 24.030.871.000 kg (exportação). No escopo, 2.386.702.473 kg, acima do limite de `INTEGER` (2.147.483.647).
+- Escopo: 221.524 linhas de exportação (US$ 809,2 bi) e 10.236 de importação (US$ 9,1 bi).
+- UF `EX` (exterior) e `ND` (não declarado): 14 linhas do escopo na exportação (US$ 8,2 mi), nenhuma na importação. São códigos válidos da fonte.
+- Descrições no limite de 255 caracteres: 92 SH4 na própria descrição e 2 capítulos (34 e 94); somados, 99 SH4, nenhum no escopo. Outros 32 SH4 têm 254 caracteres e podem estar cortados também.
+- 109 linhas do NCM_SH têm espaços nas pontas das descrições; o silver aplica `trim`.
+
 ## Código do município: SECEX, não IBGE
 
 - `UF_MUN.csv` tem só 4 colunas (`CO_MUN_GEO`, `NO_MUN`, `NO_MUN_MIN`, `SG_UF`): **não há coluna com o código IBGE**. A `dim_municipios` fica apenas com o código SECEX.

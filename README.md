@@ -12,7 +12,37 @@ Os arquivos são CSVs servidos por HTTP, com URL previsível por fluxo e ano (`E
 
 **Por que há um certificado em `certs/`.** O servidor `balanca.mdic.gov.br` não envia o certificado intermediário (AC SERPRO AR46 OV TLS CA 2025). Sem ele a cadeia não fecha e o download falha com `CERTIFICATE_VERIFY_FAILED`; atualizar o `certifi` não resolve. Em vez de desligar a verificação (`verify=False`), o projeto inclui esse certificado, que é público e não é segredo. Ele foi obtido no endereço indicado pelo próprio certificado do site e validado com `openssl verify` contra a GlobalSign Root R46. A verificação usa o pacote completo (raízes do `certifi` mais o intermediário), vale só para esse domínio e exige que a cadeia chegue a uma raiz confiável: não aceitamos cadeia parcial, que o Python 3.13 permite por padrão e com a qual o intermediário sozinho já bastaria. O intermediário vale até 15/10/2030; se a fonte trocar de emissor, o arquivo precisa ser atualizado.
 
+## Camada silver (bronze → silver)
+
+`python src/03_bronze_para_silver.py` lê o bronze do S3 com DuckDB e publica cinco Parquets em `silver/`: `exportacoes` (15,4 milhões de linhas), `importacoes` (25,2 milhões), `sh4`, `paises` e `municipios`.
+
+**Fiel à fonte.** O silver tem todos os produtos e nenhuma regra de negócio: só tipa, padroniza e reduz o cadastro SH a uma linha por SH4. Até um FOB de US$ -1 (importação de out/2026, SH4 8308, fora do escopo) é mantido, com aviso, para o total continuar igual ao oficial. A regra de negócio fica no gold, que proíbe negativos com interrupção no script 04 e CHECK no PostgreSQL.
+
+**Conversão rigorosa.** No DuckDB, `CAST('1.5' AS BIGINT)` devolve 2 e `lpad('12345', 4, '0')` devolve `1234`, sem erro. Por isso cada valor é conferido com regex antes de converter, e um valor fora do formato interrompe o script.
+
+**Write-audit-publish.** O Parquet é gravado localmente (write), o próprio arquivo gravado é auditado (audit) e só depois enviado ao S3 (publish). O motivo: a credencial não tem `s3:DeleteObject`, então um arquivo ruim no S3 não poderia ser removido. Se qualquer verificação falha, nada é enviado e o script termina com código 1. A exceção é uma falha de rede no meio do envio dos cinco arquivos: basta rodar de novo.
+
+| Interrompe | Só avisa |
+|---|---|
+| FOB, kg ou linhas diferentes dos totais oficiais de cada ano | Valores negativos |
+| Anos diferentes dos oficiais, ou buraco na série | Peso zero com FOB maior que zero |
+| Código ou número fora do formato, nulo, mês inválido | |
+| Grão repetido (ano, mês, SH4, país, município) | |
+| Cadastro com chave repetida, campo obrigatório vazio, linha perdida ou coluna deslocada | |
+
+**Ordenação e row group pruning.** Os fatos são gravados ordenados por `co_sh4` e `co_ano`. O Parquet guarda o mínimo e o máximo de cada coluna por bloco (row group). Com o filtro empurrado para a leitura (predicate pushdown), o DuckDB descarta, sem ler, os blocos cujo intervalo não contém o código procurado. Para os 7 SH4 do escopo, só 6 de 126 blocos da exportação e 4 de 205 da importação podem conter dados.
+
+**Reexecução.** O silver é recriado por inteiro. Duas execuções sobre o mesmo bronze geraram arquivos idênticos (SHA-256).
+
 ## Decisões de modelagem
+
+### Tipos de código
+
+Código com zero à esquerda é texto (SH4, país); código sem zero à esquerda pode ser inteiro (município, menor valor 1100015). Como inteiro, o país `023` viraria `23`.
+
+### Uma linha por SH4
+
+O cadastro SH traz uma linha por SH6 (6.620). A soja (1201) tem três, e um join direto triplicaria seus valores. O silver reduz o cadastro a 1.274 linhas, uma por SH4, e interrompe se sobrar repetição.
 
 ### Código do município: SECEX, não IBGE
 
@@ -55,7 +85,12 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Cobrem as regras da captura (scripts 01 e 02) com um servidor HTTP local e um S3 falso. Não usam internet nem credenciais e não leem o `.env`.
+Cobrem as regras da captura (scripts 01 e 02), com um servidor HTTP local e um S3 falso, e do silver (script 03), com um bronze em miniatura. Não usam internet nem credenciais e não leem o `.env`.
+
+## Limitações
+
+- 99 SH4 têm descrição cortada no limite de 255 caracteres na própria fonte: 92 na descrição do SH4 e outros 7 só na do capítulo. Nenhum do escopo é afetado.
+- O objeto `_teste_conexao.txt` (2 bytes, teste de credenciais) permanece no prefixo porque a credencial não pode apagar objetos. Está fora das pastas das camadas.
 
 ## Próximos passos
 
@@ -63,4 +98,4 @@ Cobrem as regras da captura (scripts 01 e 02) com um servidor HTTP local e um S3
 
 ## Validação
 
-FOB, peso e número de linhas dos arquivos de 2010, 2024 e 2026 são idênticos aos totais publicados pela fonte, na exportação e na importação: [docs/conferencia_totais.md](docs/conferencia_totais.md).
+FOB, peso e número de linhas do silver são conferidos com os totais publicados pela fonte, para todos os anos, a cada execução do script 03 (102 comparações, nenhuma divergência). Na exploração, a conferência de 2010, 2024 e 2026 está em [docs/conferencia_totais.md](docs/conferencia_totais.md).
