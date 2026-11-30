@@ -379,12 +379,4 @@ FOB, peso e número de linhas do silver são conferidos com os totais publicados
 - **Versões indiretas.** Só as dependências diretas têm versão fixa; as indiretas são resolvidas na instalação.
 - O objeto `_teste_conexao.txt` (2 bytes, teste de credenciais) permanece no prefixo porque a credencial não pode apagar objetos. Está fora das pastas das camadas.
 
-## Próximos passos
 
-- Orquestração (Airflow, Prefect ou cron), com alerta quando um script termina com código 1.
-- Baixar só o que mudou, comparando o `Last-Modified`, que a fonte informa.
-- Particionar silver e gold por ano e recarregar só os anos alterados (upsert incremental).
-- Views agregadas no PostgreSQL, se o volume crescer.
-- Carga com tabelas auxiliares e troca de nomes (swap), para não travar o app durante a recarga: hoje o `TRUNCATE` bloqueia as consultas até o `COMMIT`, cerca de 20 s.
-- Migrações com Alembic, no lugar de `--recriar`, quando o modelo mudar.
-- Derivar o código IBGE do município para mapas e cruzamentos (regra verificada em [docs/exploracao.md](docs/exploracao.md)).
